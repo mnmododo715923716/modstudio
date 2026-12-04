@@ -52,7 +52,7 @@ notepad .env
 | `MODSTUDIO_SUPERVISOR_TOKEN` | 第二个随机值（调度器访问网页内部接口用） |
 | `MODSTUDIO_HOST_DATA_DIR` | 数据目录，**用正斜杠**，如 `C:/Users/<你的用户名>/modstudio-data` |
 | `MODSTUDIO_AGENT_UID` / `MODSTUDIO_AGENT_GID` | Windows 上都填 `1000` |
-| `MODSTUDIO_CACHE_VOLUMES` | `1`（推荐，Windows 上快得多）或 `0`；也接受 `true`/`yes`/`on`。详见下文“项目缓存放在哪里” |
+| `MODSTUDIO_CACHE_VOLUMES` | `1`（推荐，Docker 命名卷里快得多）或 `0`；也接受 `true`/`yes`/`on`。详见下文“项目缓存放在哪里” |
 | `ANTHROPIC_BASE_URL` | 模型接口地址（中转站地址），**不要**带 `/v1` |
 | `ANTHROPIC_AUTH_TOKEN` **或** `ANTHROPIC_API_KEY` | 密钥，**只填其中一个**：多数中转站用 `ANTHROPIC_AUTH_TOKEN`（发 `Authorization: Bearer`），Anthropic 风格的 Key 用 `ANTHROPIC_API_KEY`（发 `X-Api-Key`） |
 | `ANTHROPIC_MODEL` | 模型名，如 `claude-opus-5-5`（以你的接口支持的为准） |
