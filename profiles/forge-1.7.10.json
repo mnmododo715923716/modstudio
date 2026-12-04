@@ -1,0 +1,75 @@
+{
+  "id": "forge-1.7.10",
+  "display_name": "Minecraft 1.7.10 · Forge 10.13.4.1614",
+  "minecraft": "1.7.10",
+  "loader": "forge",
+  "loader_version": "10.13.4.1614",
+  "status": "verified_build",
+  "first_batch": false,
+  "mappings": {"channel": "stable", "version": "12", "note": "MCP stable_12 via RetroFuturaGradle; the runtime jar is reobfuscated to SRG (func_/field_) names"},
+  "dependencies": [
+    {"id": "forge", "range": "[10.13.4.1614,)", "kind": "loader"},
+    {"id": "minecraft", "range": "[1.7.10]", "kind": "game"}
+  ],
+  "template": {
+    "kind": "community_example",
+    "url": "https://codeload.github.com/GTNewHorizons/ExampleMod1.7.10/zip/bf0843f5b29153ad76866d8390916b2e5b559e05",
+    "file": "ExampleMod1.7.10-bf0843f5.zip",
+    "sha256": "33a5fb4584f30618fdc895d9d612a6090c0548ce296b5da0bf37a499750e1e2b",
+    "strip_prefix": "ExampleMod1.7.10-bf0843f5b29153ad76866d8390916b2e5b559e05/",
+    "source": "github.com/GTNewHorizons/ExampleMod1.7.10 master @ bf0843f5b29153ad76866d8390916b2e5b559e05 (RetroFuturaGradle via com.gtnewhorizons.gtnhconvention 2.0.33). The original Forge 1.7.10 MDK (ForgeGradle 1.2, Gradle 1.12) no longer builds.",
+    "license": "MIT (LICENSE in the template). Generated mod code is the project owner's.",
+    "checked": "2026-11-04",
+    "remove": ["src/main/java/com", "src/main/resources/LICENSE", ".github", "README.md", "docs", "jitpack.yml", "CODEOWNERS", "LICENSE", "LICENSE-template"],
+    "pins": [
+      {"file": "gradle.properties", "find": "# disableSpotless = true", "replace": "disableSpotless = true", "why": "Spotless formatting checks run in `build` and would fail on unformatted agent code"},
+      {"file": "gradle.properties", "find": "# disableCheckstyle = true", "replace": "disableCheckstyle = true", "why": "Checkstyle (wildcard imports) runs in `build`; not a correctness check"}
+    ]
+  },
+  "gradle": {
+    "wrapper_version": "9.7.1",
+    "plugins": {"com.gtnewhorizons.gtnhsettingsconvention": "2.0.33"},
+    "jdk": 25,
+    "jdk_reason": "The template's Gradle daemon criteria (gradle/gradle-daemon-jvm.properties) ask for Java 25; RetroFuturaGradle compiles and decompiles with the Java 8 toolchain from /opt/jdk/8",
+    "tasks": ["cleanJar", "cleanReobfJar", "build"],
+    "tasks_reason": "No `clean`: build/ holds the decompiled and recompiled Minecraft 1.7.10 (12-20 min to redo on a bind-mounted workspace, 36-41 s incremental, measured 2026-11-04). cleanJar/cleanReobfJar delete only the jars so every build writes a fresh runtime jar.",
+    "args": ["--no-daemon", "--stacktrace", "--console=plain", "--no-configuration-cache"]
+  },
+  "java": {"toolchain": 8, "bytecode_target": 8, "game": 8},
+  "artifact": {
+    "dir": "build/libs",
+    "exclude_classifiers": ["sources", "javadoc", "dev", "dev-preshadow", "preshadow", "api", "all", "plain"],
+    "observed": "build/libs after `build`: <modId>-<version>.jar (reobf, runtime), -dev.jar, -sources.jar",
+    "note": "RetroFuturaGradle's reobfJar writes the SRG-named runtime jar <modId>-<version>.jar to build/libs; the -dev jar is the deobfuscated development jar."
+  },
+  "metadata": {"format": "forge_mcmod_info", "path": "mcmod.info", "loader_dep": "forge"},
+  "properties": {
+    "file": "gradle.properties",
+    "mod_id": "modId", "mod_name": "modName", "group": "modGroup", "tags_class": "generateGradleTokenClass", "version": "modVersion",
+    "fixed": {"gtnh.modules.gitVersion": "false"},
+    "fixed_reason": "The template derives the version from Git tags (or the commit hash); with the Git module off it uses modVersion from gradle.properties, so the jar and mcmod.info carry the project's version"
+  },
+  "skeleton": "forge-1.7.10",
+  "resources": {"style": "legacy", "pack_format": 1, "data_dir_style": "none", "source_roots": ["src/main/resources"]},
+  "dev_notes_zh": [
+    "Forge 1.7.10 的 API 在 `cpw.mods.fml.*` 与 `net.minecraftforge.*`：注册用 `GameRegistry.registerBlock/registerItem/registerTileEntity`（在 preInit），配方用 `GameRegistry.addRecipe/addShapelessRecipe/addSmelting`（在 init）；没有注册表事件、DeferredRegister、数据包、数据生成器或 JSON 配方。",
+    "方块/物品的本地化键是 `tile.<unlocalizedName>.name` 与 `item.<unlocalizedName>.name`，写在 `assets/<modid>/lang/en_US.lang`、`zh_CN.lang`；`setBlockName/setUnlocalizedName` 建议带 modid 前缀。",
+    "纹理在代码里绑定：`setBlockTextureName(\"<modid>:<名称>\")` → `textures/blocks/<名称>.png`，`setTextureName(\"<modid>:<名称>\")` → `textures/items/<名称>.png`；多面方块重写 `registerBlockIcons` 与 `getIcon(side, meta)`。",
+    "GUI：`IGuiHandler` + `NetworkRegistry.INSTANCE.registerGuiHandler`，服务端 `Container`、客户端 `GuiContainer`；机器用 `TileEntity` + `IInventory`/`ISidedInventory`，数据同步用 `Container.detectAndSendChanges`/`ICrafting.sendProgressBarUpdate`。",
+    "客户端代码放在 `ClientProxy`（`@SidedProxy`），不要在通用代码里引用 `net.minecraft.client.*`。",
+    "编译目标是 Java 8（Jabel：可以用 var、文本块等新语法，但不能用 Java 9+ 的 API，例如 `List.of`、`String.isBlank`）。",
+    "构建不执行 clean：build/ 里保存着反编译后的 Minecraft，项目第一次构建需要 10–20 分钟，之后约 40 秒。不要删除 build/ 目录，也不要运行 `./gradlew clean`。",
+    "版本号来自 gradle.properties 的 modVersion（已关闭模板的 Git 版本号），不要改回 Git 版本号。"
+  ],
+  "game_runtime": {
+    "java": 8,
+    "notes_zh": "放入 .minecraft/mods，需安装 Forge 1.7.10-10.13.4.1614，Java 8。"
+  },
+  "mcp_test_env": {
+    "project_dir": "/workspace",
+    "artifact_glob": "/task/out/builds/*/*.jar",
+    "game_java_home": "/opt/jdk/8",
+    "display": ":99"
+  },
+  "verification": {"build": {"date": "2026-11-04", "jar_sha256": "01bed280817e898aa259b4cab3598414cc6232a9672aa3e1bc16775fd40529ed", "tasks": [":jar", ":reobfJar"], "duration_s": 255.8, "evidence": "verification/2026-11-04/forge-1.7.10/build_forge-1.7.10.json", "method": "modstudio-selfcheck --build-profile (sandbox container, platform final-build command, platform JAR/metadata/resource validation)"}, "load": null}
+}

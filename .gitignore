@@ -1,0 +1,29 @@
+# secrets and runtime data (never commit)
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.sqlite
+*.sqlite-*
+run/
+supervisor.pid
+supervisor.log
+
+# caches / build output
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+templates/cache/
+vendor/mcp/*.tgz
+node_modules/
+
+# local archives, mod jars and logs
+*.zip
+*.jar
+*.log
+
+# local tool settings
+.claude/settings.local.json

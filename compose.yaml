@@ -1,0 +1,91 @@
+# Mod Studio — `docker compose up -d web llmproxy` starts the web control program and the model credential
+# proxy. Task containers are created by the host supervisor (scripts/supervisor.sh), so `docker compose up`
+# alone is NOT enough: use scripts/start.sh / scripts/start.ps1, which start everything.
+name: modstudio
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args:
+        APP_UID: ${MODSTUDIO_AGENT_UID:-1000}
+        APP_GID: ${MODSTUDIO_AGENT_GID:-1000}
+    image: modstudio-web:latest
+    env_file:
+      - path: ${MODSTUDIO_ENV_FILE:-.env}
+    environment:
+      MODSTUDIO_DATA_DIR: /data
+      MODSTUDIO_PROFILES_DIR: /app/profiles
+      MODSTUDIO_BACKUP_DIR: /backups
+      # Database location, chosen at start (scripts/start.ps1 -Db folder|volume): empty = the data folder
+      # (default), /db = the volume below. Switching either way carries the data over (modstudio/dbplace.py).
+      MODSTUDIO_DB_DIR: ${MODSTUDIO_DB_DIR:-}
+    user: "${MODSTUDIO_AGENT_UID:-1000}:${MODSTUDIO_AGENT_GID:-1000}"
+    volumes:
+      # Same host directory the supervisor mounts per project into task containers.
+      - ${MODSTUDIO_HOST_DATA_DIR:?set MODSTUDIO_HOST_DATA_DIR in .env}:/data
+      - ${MODSTUDIO_BACKUP_HOST_DIR:-./backups}:/backups
+      # SQLite database when MODSTUDIO_DB_DIR=/db (Docker Desktop: ~300x faster than the bind mount); while it
+      # is here, a copy goes to <data>/db/volume-backups after every 4 small tasks or 1 big one.
+      - db:/db
+    ports:
+      - "${MODSTUDIO_BIND:-127.0.0.1}:${MODSTUDIO_PORT:-8000}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    # No Docker socket, no host network, no privileged mode.
+
+  # Model credential proxy (security audit 2026-11-07, finding 6): task containers run arbitrary code, so they
+  # get a per-task token and this service's address instead of the provider key. Only on the task network
+  # (alias MODSTUDIO_PROXY_HOST), port never published; reads only the variables it needs (see modstudio/llmproxy.py).
+  llmproxy:
+    image: modstudio-web:latest
+    command: ["python", "-m", "uvicorn", "modstudio.llmproxy:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "2",
+              "--no-access-log", "--timeout-keep-alive", "30"]
+    # Values come from the env FILE, never from `${VAR}` interpolation: Compose interpolation prefers the calling
+    # shell's environment, so a shell that has its own ANTHROPIC_* (e.g. a Claude Code session) would silently
+    # replace the configured provider (observed 2026-11-07). The web's own secrets are blanked for the proxy.
+    env_file:
+      - path: ${MODSTUDIO_ENV_FILE:-.env}
+    environment:
+      MODSTUDIO_SECRET_KEY: ""
+      MODSTUDIO_SUPERVISOR_TOKEN: ""
+    user: "${MODSTUDIO_AGENT_UID:-1000}:${MODSTUDIO_AGENT_GID:-1000}"
+    networks:
+      tasks:
+        aliases: ["${MODSTUDIO_PROXY_HOST:-modstudio-llmproxy}"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Build-only definition of the task sandbox image (not a running service).
+  devenv:
+    build:
+      context: .
+      dockerfile: docker/devenv.Dockerfile
+      args:
+        AGENT_UID: ${MODSTUDIO_AGENT_UID:-1000}
+        AGENT_GID: ${MODSTUDIO_AGENT_GID:-1000}
+    image: ${MODSTUDIO_DEV_IMAGE:-modstudio-devenv:latest}
+    profiles: ["build"]
+
+volumes:
+  db: {}
+
+networks:
+  # Created by the supervisor / start scripts; task containers and the credential proxy share it, the web does not.
+  tasks:
+    external: true
+    name: ${MODSTUDIO_TASK_NETWORK:-modstudio-tasks}

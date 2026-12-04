@@ -1,0 +1,2 @@
+# Python packages inside the dev/task container (Debian 13 python3.13 venv at /opt/modstudio/venv; pip removed after install)
+pillow==13.0.0

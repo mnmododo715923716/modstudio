@@ -1,0 +1,21 @@
+#!/bin/bash
+# Unified Claude Code launcher for the Mod Studio sandbox.
+# Every session start (platform runs, --resume, repairs, an operator typing `claude`
+# inside the container) gets bypassPermissions via the explicit flag; the user
+# settings seed sets permissions.defaultMode=bypassPermissions as a second layer.
+# CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS is only honoured from the launch
+# environment (not settings.json env), so it is exported here.
+REAL=/opt/modstudio/npm/bin/claude
+export CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1
+export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-/state/claude}"
+export CLAUDE_CODE_PROJECT_DIR_NAME="${CLAUDE_CODE_PROJECT_DIR_NAME:-workspace}"
+unset CLAUDECODE
+
+case "${1:-}" in
+  mcp|config|doctor|update|install|plugin|plugins|agents|auth|setup-token|rm|purge|migrate-installer|auto-mode|-v|--version|-h|--help)
+    exec "$REAL" "$@" ;;
+esac
+for a in "$@"; do
+  if [ "$a" = "--dangerously-skip-permissions" ]; then exec "$REAL" "$@"; fi
+done
+exec "$REAL" --dangerously-skip-permissions "$@"

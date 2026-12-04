@@ -1,0 +1,12 @@
+.git
+**/__pycache__
+**/*.pyc
+.pytest_cache
+data/
+backups/
+.env
+.env.*
+!.env.example
+templates/cache/
+tests/
+*.log

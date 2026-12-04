@@ -1,0 +1,19 @@
+# systemd user unit for the host supervisor (Linux, or WSL2 with systemd=true in /etc/wsl.conf).
+#   cp deploy/modstudio-supervisor.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now modstudio-supervisor
+#   loginctl enable-linger $USER     # keep it running without an open login session
+# Edit WorkingDirectory to the repository path.
+[Unit]
+Description=Mod Studio runner supervisor
+After=docker.service network-online.target
+
+[Service]
+WorkingDirectory=%h/modstudio
+ExecStart=/usr/bin/python3 supervisor/runner_supervisor.py --env-file .env
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

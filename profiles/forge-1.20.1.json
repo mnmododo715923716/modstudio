@@ -1,0 +1,60 @@
+{
+  "id": "forge-1.20.1",
+  "display_name": "Minecraft 1.20.1 · Forge 47.4.28",
+  "minecraft": "1.20.1",
+  "loader": "forge",
+  "loader_version": "47.4.28",
+  "status": "verified_build",
+  "first_batch": true,
+  "mappings": {"channel": "official", "version": "1.20.1", "note": "Mojang official mappings via ForgeGradle"},
+  "dependencies": [
+    {"id": "forge", "range": "[47,)", "kind": "loader"},
+    {"id": "minecraft", "range": "[1.20.1,1.21)", "kind": "game"}
+  ],
+  "template": {
+    "kind": "official_mdk",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-mdk.zip",
+    "file": "forge-1.20.1-47.4.28-mdk.zip",
+    "sha256": "3a738a7511df78e9aa45333cc53b9c31f6f1c2984e7af8c510157535153c8906",
+    "strip_prefix": "",
+    "source": "Forge MDK published on maven.minecraftforge.net",
+    "license": "MDK is provided by MinecraftForge; see LICENSE.txt/CREDITS.txt inside the archive. Generated mod code is the project owner's.",
+    "checked": "2026-10-29",
+    "remove": ["src/main/java/com/example", "changelog.txt", "README.txt", "CREDITS.txt", "LICENSE.txt"],
+    "pins": [
+      {"file": "build.gradle", "find": "id 'net.minecraftforge.gradle' version '[6.0,6.2)'", "replace": "id 'net.minecraftforge.gradle' version '6.0.54'", "why": "MDK declares a version range; pin to a fixed ForgeGradle release"}
+    ]
+  },
+  "gradle": {
+    "wrapper_version": "8.8",
+    "plugins": {"net.minecraftforge.gradle": "6.0.54", "org.gradle.toolchains.foojay-resolver-convention": "0.7.0"},
+    "jdk": 17,
+    "tasks": ["clean", "build"],
+    "args": ["--no-daemon", "--stacktrace", "--console=plain"]
+  },
+  "java": {"toolchain": 17, "bytecode_target": 17, "game": 17},
+  "artifact": {
+    "dir": "build/libs",
+    "exclude_classifiers": ["sources", "javadoc", "dev", "slim", "api", "all", "plain"],
+    "note": "ForgeGradle 6 finalizes the jar task with reobfJar, which rewrites build/libs/<mod_id>-<version>.jar in place to SRG names. That reobfuscated jar is the runtime artifact."
+  },
+  "metadata": {"format": "forge_mods_toml", "path": "META-INF/mods.toml", "loader_dep": "forge"},
+  "properties": {
+    "file": "gradle.properties",
+    "mod_id": "mod_id", "mod_name": "mod_name", "group": "mod_group_id", "version": "mod_version",
+    "authors": "mod_authors", "description": "mod_description", "license": "mod_license"
+  },
+  "skeleton": "forge-1.20.1",
+  "resources": {"pack_format": 15, "data_dir_style": "plural", "source_roots": ["src/main/resources"]},
+  "game_runtime": {
+    "java": 17,
+    "notes_zh": "放入 .minecraft/mods，需安装 Forge 1.20.1-47.4.28 或兼容 47.x 版本，Java 17。"
+  },
+  "mcp_test_env": {
+    "project_dir": "/workspace",
+    "artifact_glob": "/task/out/builds/*/*.jar",
+    "game_java_home": "/opt/jdk/17",
+    "display": ":99"
+  },
+  "verification": {"build": {"date": "2026-10-29", "jar_sha256": "2586aea0f8606fa04f27029264940c8472b5ace2d97b640e78377c759aaeef3a", "tasks": [":jar", ":reobfJar"], "duration_s": 612.4, "evidence": "verification/2026-10-29/build_forge-1.20.1.json", "method": "modstudio-selfcheck --build-profile (sandbox container, platform final-build command, platform JAR/metadata/resource validation)"}, "load": {"status": "not_verified", "reason": "installed minecraft-dev MCP 1.3.0 has no game-test tools"}}
+}

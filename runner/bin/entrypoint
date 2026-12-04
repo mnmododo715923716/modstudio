@@ -1,0 +1,30 @@
+#!/bin/bash
+# Container entrypoint (PID 1 is tini with -g so signals reach the whole group).
+set -euo pipefail
+export HOME="${HOME:-/home/agent}"
+# Every claude start in this container (platform runner, wrapper, plain binary, interactive)
+# must use the project config dir that holds permissions.defaultMode=bypassPermissions.
+export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-/state/claude}"
+export CLAUDE_CODE_PROJECT_DIR_NAME="${CLAUDE_CODE_PROJECT_DIR_NAME:-workspace}"
+export CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1
+export TMPDIR=/tmp
+mkdir -p /tmp/modstudio "$HOME/.npm-global" "$HOME/.cache"
+if [ ! -x "$HOME/.venv/bin/python" ]; then
+  # Writable per-project Python env for the agent (system site-packages incl. Pillow).
+  /opt/modstudio/venv/bin/python -m venv --system-site-packages "$HOME/.venv" >/dev/null 2>&1 || true
+fi
+export npm_config_prefix="$HOME/.npm-global"
+export npm_config_cache="$HOME/.cache/npm"
+export PIP_CACHE_DIR="$HOME/.cache/pip"
+export PATH="/opt/modstudio/runner/bin:/opt/modstudio/venv/bin:/opt/modstudio/npm/bin:$HOME/.venv/bin:$HOME/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
+
+python -m runner.seed_sync >/tmp/modstudio/seed_sync.log 2>&1 || { cat /tmp/modstudio/seed_sync.log >&2; exit 70; }
+
+mode="${1:-task}"
+shift || true
+case "$mode" in
+  task)      exec python -m runner.task "$@" ;;
+  selfcheck) exec python -m runner.selfcheck "$@" ;;
+  shell)     exec bash "$@" ;;
+  *)         exec "$mode" "$@" ;;
+esac

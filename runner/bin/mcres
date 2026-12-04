@@ -1,0 +1,3 @@
+#!/bin/sh
+# Version-aware resource validator for the current project (or a built JAR).
+exec /opt/modstudio/venv/bin/python -m runner.rescheck "$@"

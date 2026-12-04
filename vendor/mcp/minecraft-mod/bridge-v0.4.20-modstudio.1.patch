@@ -1,0 +1,703 @@
+Mod Studio patch modstudio.1 for minecraft-mod-mcp v0.4.20 (github.com/langyo/minecraft-mod-mcp @ 85a3488c),
+in-game bridge mod, packages/common. Applied by scripts/patch_mcp_bridge.py; see vendor/README.md.
+
+1. Screenshots: read the main render target's colour texture (located through GL: the int field that
+   names a framebuffer whose colour attachment and size are also fields of the target) instead of the
+   window's front buffer at the default 854x480 size. Mesa's software rasteriser (llvmpipe under Xvfb)
+   keeps no front buffer, so upstream returned an all-zero image; SRG runtimes (Forge 1.20.1) no longer
+   give up when the window size cannot be read by name.
+2. execute_command: run on the integrated server's thread as the local player
+   (execute as <uuid> at @s run <command>) with the server's command source, found by type through the
+   Brigadier API; return the command's feedback, and syntax errors relative to the caller's command.
+   Upstream called ParseResults.execute(), which does not exist, and then fell through to
+   "no command method found".
+3. get_player_info / get_world_info game mode: read the client game-mode controller's current mode
+   (enum constant names survive obfuscation) instead of defaulting to "survival"; the player name comes
+   from the authlib GameProfile (upstream returned "" on Mojang-named runtimes). The local player itself
+   is also found by shape (GameProfile getter + coordinates): on SRG runtimes (Forge 1.20.1) upstream
+   found no player, so get_player_info said name=null and execute_command "no player" inside a world.
+4. get_screen_buttons labels: read the widget's chat-component label (1.13+) when it has no String
+   label field; upstream returned "" for every modern button.
+5. Fabric: also look the game class up by its intermediary name (net.minecraft.class_310). Outside the
+   dev environment Fabric has no class named net.minecraft.client.MinecraftClient, so upstream found no
+   Minecraft instance and every tool except the status endpoint failed.
+6. Minecraft 1.7.10 (legacy SRG GuiButton/GuiScreen, added 2026-11-04): get_screen_buttons read width/height
+   as x/y (upstream matched field_146120_f as x and *_h as height; they are width and xPosition), and
+   click_button_index / click_button_id found no buttons (GuiScreen.buttonList is field_146292_n) and no press
+   method (GuiButton has none). Use the exact SRG fields and click through GuiScreen.mouseClicked
+   (func_73864_a) at the button centre, which is what a real click does.
+7. Minecraft 1.7.10 execute_command: there is no Brigadier, and worlds are created with cheats off, so the
+   chat fallback failed with "You do not have permission". Make the local player an operator of the
+   integrated server once (the permission level the Brigadier path uses) and send the command as chat.
+8. Minecraft 1.7.10 read-back: the game-mode enum is NOT_SET/SURVIVAL/CREATIVE/ADVENTURE and the controller
+   has one game-mode field, so get_player_info always said "survival"; get_world_info time was 0 because
+   World.getWorldTime is func_72820_D there.
+
+--- a/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/PlayerWorldHelper.java
++++ b/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/PlayerWorldHelper.java
+@@ -17,7 +17,8 @@
+             double[] pos = getPlayerPosition(player);
+             float[] rot = getPlayerRotation(player);
+             String dim = getDimensionId(player);
+-            String gamemode = detectGameMode(player);
++            String gamemode = localGameMode(mc);
++            if (gamemode == null) gamemode = detectGameMode(player);
+             int foodLevel = getPlayerFoodLevel(player);
+             if (pos[0] == 0 && pos[1] == 0 && pos[2] == 0 && health == 0) {
+                 ReflectionHelper.dbg("playerInfo: player=" + player.getClass().getName() + " name=" + name);
+@@ -39,7 +40,22 @@
+         }
+     }
+ 
++    /** The player's name from its authlib GameProfile (authlib is not obfuscated, so this works under any mappings). */
++    private static String gameProfileName(Object player) {
++        for (Method m : ReflectionCache.getAllMethods(player.getClass())) {
++            if (m.getParameterCount() != 0 || !m.getReturnType().getName().equals("com.mojang.authlib.GameProfile")) continue;
++            try {
++                m.setAccessible(true);
++                Object profile = m.invoke(player);
++                if (profile != null) return (String) profile.getClass().getMethod("getName").invoke(profile);
++            } catch (Exception ignored) {}
++        }
++        return null;
++    }
++
+     private static String getPlayerName(Object player) {
++        String profileName = gameProfileName(player);
++        if (profileName != null && !profileName.isEmpty()) return profileName;
+         try {
+             for (Method m : ReflectionCache.getAllMethods(player.getClass())) {
+                 if (m.getParameterCount() == 0 && m.getReturnType() == String.class) {
+@@ -177,6 +193,58 @@
+         return new float[]{yaw, pitch};
+     }
+ 
++    /**
++     * The local player's game mode, read from the client's game-mode controller
++     * (MultiPlayerGameMode / ClientPlayerInteractionManager): the Minecraft field whose object holds
++     * exactly two fields of the game-type enum (current, then previous mode). Enum constant names
++     * survive obfuscation, so this works with Mojang, SRG and intermediary names. Null if not found.
++     */
++    static String localGameMode(Object mc) {
++        try {
++            for (Field f : ReflectionCache.getAllFields(mc.getClass())) {
++                Class<?> t = f.getType();
++                if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || t.isPrimitive() || t.isArray() || t.isEnum()
++                        || t.getName().startsWith("java.")) continue;
++                f.setAccessible(true);
++                Object holder = f.get(mc);
++                if (holder == null) continue;
++                List<Field> modes = new java.util.ArrayList<>();
++                for (Field g : ReflectionCache.getAllFields(holder.getClass())) {
++                    if (!java.lang.reflect.Modifier.isStatic(g.getModifiers()) && isGameTypeEnum(g.getType())) modes.add(g);
++                }
++                // 1.8+: current and previous mode (2 fields); 1.7.10: PlayerControllerMP.currentGameType only.
++                if (modes.size() == 2 || (modes.size() == 1 && hasConstant(modes.get(0).getType(), "NOT_SET"))) {
++                    modes.get(0).setAccessible(true);
++                    Object mode = modes.get(0).get(holder);
++                    if (mode != null) return ((Enum<?>) mode).name().toLowerCase();
++                }
++            }
++        } catch (Exception ignored) {}
++        return null;
++    }
++
++    private static boolean isGameTypeEnum(Class<?> t) {
++        if (!t.isEnum()) return false;
++        int constants = 0;
++        for (Field c : t.getDeclaredFields()) if (c.isEnumConstant()) constants++;
++        // 1.8+: SURVIVAL, CREATIVE, ADVENTURE, SPECTATOR; 1.7.10 WorldSettings.GameType: NOT_SET, SURVIVAL,
++        // CREATIVE, ADVENTURE. Checking 4 constants first avoids initialising unrelated enums.
++        if (constants != 4) return false;
++        boolean creative = false, spectator = false, notSet = false;
++        for (Object c : t.getEnumConstants()) {
++            String n = ((Enum<?>) c).name();
++            creative |= n.equals("CREATIVE");
++            spectator |= n.equals("SPECTATOR");
++            notSet |= n.equals("NOT_SET");
++        }
++        return creative && (spectator || notSet);
++    }
++
++    private static boolean hasConstant(Class<?> t, String name) {
++        for (Object c : t.getEnumConstants()) if (((Enum<?>) c).name().equals(name)) return true;
++        return false;
++    }
++
+     private static String detectGameMode(Object player) {
+         try {
+             for (Method m : ReflectionCache.getAllMethods(player.getClass())) {
+@@ -267,7 +335,8 @@
+                 for (Method m : ReflectionCache.getAllMethods(level.getClass())) {
+                     if (m.getParameterCount() == 0 && (m.getReturnType() == long.class || m.getReturnType() == int.class)) {
+                         String mn = m.getName();
+-                        if (mn.contains("5430") || mn.contains("24025") || mn.equals("getDayTime") || mn.equals("getGameTime")) {
++                        // func_72820_D: World.getWorldTime on 1.7.10-1.12.2 (time of day incl. /time set)
++                        if (mn.contains("5430") || mn.contains("24025") || mn.equals("func_72820_D") || mn.equals("getDayTime") || mn.equals("getGameTime")) {
+                             try { m.setAccessible(true); worldTime = ((Number) m.invoke(level)).longValue(); break; } catch (Exception ignored) {}
+                         }
+                     }
+@@ -338,6 +407,8 @@
+ 
+     public static String getGameType(Object mc) throws Exception {
+         try {
++            String local = localGameMode(mc);
++            if (local != null) return local;
+             Object gm = null;
+             try { gm = mc.getClass().getMethod("gameMode").invoke(mc); } catch (NoSuchMethodException ignored) {}
+             if (gm == null) {
+@@ -373,6 +444,10 @@
+             Object player = getPlayer(mc);
+             if (player == null) return "{\"error\":\"no player\"}";
+             String stripped = cmd.startsWith("/") ? cmd.substring(1) : cmd;
++            String viaServer = runOnIntegratedServer(mc, player, stripped);
++            if (viaServer != null) return viaServer;
++            String legacy = legacyCommand(mc, player, stripped);
++            if (legacy != null) return legacy;
+ 
+             try {
+                 Object server = null;
+@@ -481,7 +556,8 @@
+             Object conn = null;
+             try { conn = player.getClass().getMethod("connection").invoke(player); }
+             catch (NoSuchMethodException ignored) {
+-                conn = fieldOrNull(player, "Connection");
++                conn = fieldOrNull(player, "connection");
++                if (conn == null) conn = fieldOrNull(player, "Connection");
+                 if (conn == null) conn = fieldOrNull(player, "field_71174_a");
+             }
+             if (conn != null) {
+@@ -555,6 +631,168 @@
+         } catch (Exception e) { return "{\"error\":\"" + e.getMessage() + "\"}"; }
+     }
+ 
++    /**
++     * Runs the command on the integrated (single-player) server's own thread as the local player:
++     * "execute as <uuid> at @s run <command>" from the server's command source, so @s, ~ ~ ~ and
++     * player-only commands such as /gamemode work, and permissions do not depend on cheats. The
++     * command's feedback is returned in "output" (and printed to stdout). Everything is found by
++     * type through the unobfuscated Brigadier API, so this works with Mojang, SRG and intermediary
++     * names. Null when there is no integrated server (multiplayer): the client-side paths then apply.
++     */
++    private static String runOnIntegratedServer(Object mc, Object player, String command) {
++        Object server = null, dispatcher = null;
++        search:
++        for (Field f : ReflectionCache.getAllFields(mc.getClass())) {
++            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || !java.util.concurrent.Executor.class.isAssignableFrom(f.getType())) continue;
++            try {
++                f.setAccessible(true);
++                Object s = f.get(mc);
++                if (s == null || s == mc) continue;
++                for (Method m : ReflectionCache.getAllMethods(s.getClass())) {
++                    if (m.getParameterCount() != 0 || java.lang.reflect.Modifier.isStatic(m.getModifiers()) || m.getReturnType().isPrimitive()) continue;
++                    Method getter = dispatcherGetter(m.getReturnType());
++                    if (getter == null) continue;
++                    m.setAccessible(true);
++                    Object holder = m.invoke(s);
++                    if (holder == null) continue;
++                    getter.setAccessible(true);
++                    Object d = getter.invoke(holder);
++                    if (d != null) { server = s; dispatcher = d; break search; }
++                }
++            } catch (Exception ignored) {}
++        }
++        if (server == null) return null;
++        final java.util.List<String> output = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
++        final Object source;
++        try {
++            source = commandSourceAsCaptor(server, output);
++        } catch (Exception e) {
++            ReflectionHelper.dbg("sendCommand: no server command source: " + e);
++            return null;
++        }
++        String uuid = null;
++        for (Method m : ReflectionCache.getAllMethods(player.getClass())) {
++            if (m.getParameterCount() != 0 || m.getReturnType() != java.util.UUID.class || java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
++            try { m.setAccessible(true); Object u = m.invoke(player); if (u != null) { uuid = u.toString(); break; } } catch (Exception ignored) {}
++        }
++        final String run = uuid != null ? "execute as " + uuid + " at @s run " + command : command;
++        final Object disp = dispatcher;
++        final String[] result = {null};
++        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
++        ((java.util.concurrent.Executor) server).execute(() -> {
++            try {
++                Object n = disp.getClass().getMethod("execute", String.class, Object.class).invoke(disp, run, source);
++                result[0] = "{\"sent\":true,\"method\":\"integrated_server\",\"result\":" + n + ",\"output\":" + jsonList(output) + "}";
++            } catch (Throwable e) {
++                Throwable c = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null ? e.getCause() : e;
++                result[0] = "{\"sent\":false,\"method\":\"integrated_server\",\"error\":\"" + JsonHelper.escape(commandError(c, run, command))
++                        + "\",\"executed\":\"" + JsonHelper.escape(run) + "\",\"output\":" + jsonList(output) + "}";
++            }
++            done.countDown();
++        });
++        try {
++            if (!done.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
++                return "{\"sent\":false,\"method\":\"integrated_server\",\"error\":\"timed out waiting for the server thread\"}";
++            }
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++        }
++        return result[0];
++    }
++
++    /** Brigadier syntax errors point into the "execute as ... run" wrapper; report them against the caller's command. */
++    private static String commandError(Throwable e, String run, String command) {
++        String msg = String.valueOf(e.getMessage());
++        try {
++            int cursor = (Integer) e.getClass().getMethod("getCursor").invoke(e);
++            int offset = run.length() - command.length();
++            if (cursor < offset) return msg;
++            if (cursor == offset) return "Unknown command: " + command;
++            Object raw = e.getClass().getMethod("getRawMessage").invoke(e);
++            return raw.getClass().getMethod("getString").invoke(raw) + " at position " + (cursor - offset) + ": " + command;
++        } catch (Exception ignored) {
++            return msg;
++        }
++    }
++
++    private static Method dispatcherGetter(Class<?> type) {
++        if (type.isArray() || type.getName().startsWith("java.")) return null;
++        for (Method m : ReflectionCache.getAllMethods(type)) {
++            if (m.getParameterCount() == 0 && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
++                    && m.getReturnType().getName().equals("com.mojang.brigadier.CommandDispatcher")) return m;
++        }
++        return null;
++    }
++
++    /**
++     * The server's own command source (createCommandSourceStack: permission level 4) with its output
++     * replaced by a proxy of the CommandSource interface that collects every message sent to it.
++     * Found by shape: the server method returning a type with a withSource(CommandSource)-like method.
++     */
++    private static Object commandSourceAsCaptor(Object server, final java.util.List<String> output) throws Exception {
++        for (Method create : ReflectionCache.getAllMethods(server.getClass())) {
++            if (create.getParameterCount() != 0 || java.lang.reflect.Modifier.isStatic(create.getModifiers())) continue;
++            Class<?> stack = create.getReturnType();
++            if (stack.isPrimitive() || stack.isArray() || stack.isInterface() || stack.getName().startsWith("java.")) continue;
++            for (Method with : ReflectionCache.getAllMethods(stack)) {
++                if (with.getParameterCount() != 1 || java.lang.reflect.Modifier.isStatic(with.getModifiers())
++                        || !stack.isAssignableFrom(with.getReturnType()) || !isCommandSourceType(with.getParameterTypes()[0])) continue;
++                Class<?> iface = with.getParameterTypes()[0];
++                Object captor = java.lang.reflect.Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[]{iface}, (p, m, a) -> {
++                    if (m.getDeclaringClass() == Object.class) {
++                        if (m.getName().equals("equals")) return p == a[0];
++                        if (m.getName().equals("hashCode")) return System.identityHashCode(p);
++                        return "McpCommandOutput";
++                    }
++                    if (m.getReturnType() == boolean.class) return true;
++                    if (a != null && a.length == 1 && a[0] != null) {
++                        String text = componentText(a[0]);
++                        output.add(text);
++                        System.out.println("[MCP] command output: " + text);
++                    }
++                    return null;
++                });
++                create.setAccessible(true);
++                Object console = create.invoke(server);
++                if (console == null) continue;
++                with.setAccessible(true);
++                return with.invoke(console, captor);
++            }
++        }
++        throw new IllegalStateException("no withSource(CommandSource) on any server command source");
++    }
++
++    /** CommandSource: an interface with one void single-argument method and at least three boolean getters. */
++    private static boolean isCommandSourceType(Class<?> t) {
++        if (!t.isInterface()) return false;
++        int bools = 0, sinks = 0;
++        for (Method m : t.getMethods()) {
++            if (java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
++            if (m.getParameterCount() == 0 && m.getReturnType() == boolean.class) bools++;
++            else if (m.getParameterCount() == 1 && m.getReturnType() == void.class) sinks++;
++            else return false;
++        }
++        return bools >= 3 && sinks == 1;
++    }
++
++    /** A chat component's plain text: its first non-null String getter other than toString (getString). */
++    private static String componentText(Object component) {
++        for (Method m : ReflectionCache.getAllMethods(component.getClass())) {
++            if (m.getParameterCount() != 0 || m.getReturnType() != String.class || java.lang.reflect.Modifier.isStatic(m.getModifiers())
++                    || m.getName().equals("toString")) continue;
++            try { m.setAccessible(true); Object s = m.invoke(component); if (s != null) return s.toString(); } catch (Exception ignored) {}
++        }
++        return String.valueOf(component);
++    }
++
++    private static String jsonList(java.util.List<String> items) {
++        StringBuilder sb = new StringBuilder("[");
++        synchronized (items) {
++            for (String s : items) sb.append(sb.length() > 1 ? "," : "").append('"').append(JsonHelper.escape(s)).append('"');
++        }
++        return sb.append(']').toString();
++    }
++
+     public static String debugFields(Object mc) {
+         StringBuilder sb = new StringBuilder("{\"class\":\"").append(mc.getClass().getName()).append("\",");
+         List<Field> all = ReflectionCache.getAllFields(mc.getClass());
+@@ -1158,6 +1396,50 @@
+         } catch (Exception e) { return ""; }
+     }
+ 
++    private static Method legacyMethod(Object obj, String srg, int params) {
++        for (Method m : ReflectionCache.getAllMethods(obj.getClass())) {
++            if (m.getName().equals(srg) && m.getParameterCount() == params) { m.setAccessible(true); return m; }
++        }
++        return null;
++    }
++
++    /** Minecraft 1.7.10 (SRG runtime, no Brigadier): worlds are created with cheats off, so a chat command from
++     *  the player fails with "You do not have permission". Make the local player an operator of the integrated
++     *  (singleplayer) server once - the same permission level the Brigadier path uses on 1.13+ - and send the
++     *  command as chat, so the server runs it on its own thread as the player (feedback appears in the chat).
++     *  Minecraft.getIntegratedServer func_71401_C, MinecraftServer.getConfigurationManager func_71203_ab,
++     *  ServerConfigurationManager.isOp func_152596_g / addOp func_152605_a, EntityPlayer.getGameProfile
++     *  func_146103_bH, EntityClientPlayerMP.sendChatMessage func_71165_d. Returns null on other versions. */
++    private static String legacyCommand(Object mc, Object player, String stripped) {
++        try {
++            Method getServer = legacyMethod(mc, "func_71401_C", 0);
++            Method send = legacyMethod(player, "func_71165_d", 1);
++            if (getServer == null || send == null) return null;
++            boolean granted = false;
++            Object server = getServer.invoke(mc);
++            if (server != null) {
++                Method cfgGet = legacyMethod(server, "func_71203_ab", 0);
++                Method profileGet = legacyMethod(player, "func_146103_bH", 0);
++                Object cfg = cfgGet != null ? cfgGet.invoke(server) : null;
++                Object profile = profileGet != null ? profileGet.invoke(player) : null;
++                if (cfg != null && profile != null) {
++                    Method isOp = legacyMethod(cfg, "func_152596_g", 1);
++                    Method addOp = legacyMethod(cfg, "func_152605_a", 1);
++                    if (isOp != null && addOp != null && !Boolean.TRUE.equals(isOp.invoke(cfg, profile))) {
++                        addOp.invoke(cfg, profile);
++                        granted = true;
++                    }
++                }
++            }
++            send.invoke(player, "/" + stripped);
++            return "{\"sent\":true,\"method\":\"chat(EntityClientPlayerMP.sendChatMessage)\",\"op_granted\":" + granted
++                    + ",\"note\":\"Minecraft 1.7.10: the server runs the command asynchronously; its feedback appears in the chat\"}";
++        } catch (Exception e) {
++            ReflectionHelper.dbg("legacyCommand failed: " + e);
++            return null;
++        }
++    }
++
+     private static Object invokeOrNull(Object obj, String methodName) {
+         try { return obj.getClass().getMethod(methodName).invoke(obj); }
+         catch (Exception e) { return null; }
+--- a/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ReflectedInputHandler.java
++++ b/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ReflectedInputHandler.java
+@@ -358,8 +358,10 @@
+                 }
+             }
+             if (w <= 0 || h <= 0) {
+-                System.err.println("[MCP] doScreenshot: no dimensions (w=" + w + " h=" + h + ")");
+-                return null;
++                // Only the legacy read-back needs these; the main render target sizes itself (SRG runtimes, e.g. Forge 1.20.1).
++                System.err.println("[MCP] doScreenshot: no dimensions (w=" + w + " h=" + h + "), sizing from the render target");
++                w = 0;
++                h = 0;
+             }
+             byte[] result = ReflectionHelper.takeScreenshot(mc, w, h);
+             return result;
+--- a/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ReflectionCache.java
++++ b/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ReflectionCache.java
+@@ -42,6 +42,8 @@
+         try {
+             try { mcClass = Class.forName("net.minecraft.client.Minecraft"); } catch (Exception ignored) {}
+             if (mcClass == null) try { mcClass = Class.forName("net.minecraft.client.MinecraftClient"); } catch (Exception ignored) {}
++            // Fabric outside the dev environment runs on intermediary names (stable across versions).
++            if (mcClass == null) try { mcClass = Class.forName("net.minecraft.class_310"); } catch (Exception ignored) {}
+             if (mcClass != null) {
+                 try { mcGetInstanceMethod = mcClass.getMethod("getInstance"); } catch (Exception ignored) {}
+                 if (mcGetInstanceMethod == null) try { mcGetInstanceMethod = mcClass.getMethod("getMinecraft"); } catch (Exception ignored) {}
+@@ -401,11 +403,39 @@
+                 try { f.setAccessible(true); Object p = f.get(mc); if (p != null) return p; } catch (Exception ignored) {}
+             }
+         }
++        Field shaped = playerFieldByShape(mc.getClass());
++        if (shaped != null) { try { shaped.setAccessible(true); Object p = shaped.get(mc); if (p != null) return p; } catch (Exception ignored) {} }
+         Field discovered = discoveredFields.get("player");
+         if (discovered != null) { try { discovered.setAccessible(true); return discovered.get(mc); } catch (Exception ignored) {} }
+         return null;
+     }
+ 
++    private static volatile Field playerField = null;
++
++    /**
++     * The local player field found by shape (SRG/intermediary runtimes, e.g. Forge 1.20.1 f_91074_): the
++     * first field whose declared type has an authlib GameProfile getter (authlib is not obfuscated) and
++     * at least five double getters (coordinates). User has the profile but no coordinates; the camera
++     * entity is declared as Entity, which has no profile.
++     */
++    private static Field playerFieldByShape(Class<?> mcClazz) {
++        Field cached = playerField;
++        if (cached != null) return cached;
++        for (Field f : getAllFields(mcClazz)) {
++            Class<?> t = f.getType();
++            if (Modifier.isStatic(f.getModifiers()) || t.isPrimitive() || t.isArray() || t.getName().startsWith("java.")) continue;
++            boolean profile = false;
++            int doubles = 0;
++            for (Method m : getAllMethods(t)) {
++                if (m.getParameterCount() != 0 || Modifier.isStatic(m.getModifiers())) continue;
++                if (m.getReturnType().getName().equals("com.mojang.authlib.GameProfile")) profile = true;
++                else if (m.getReturnType() == double.class) doubles++;
++            }
++            if (profile && doubles >= 5) { playerField = f; return f; }
++        }
++        return null;
++    }
++
+     static Object getLevel(Object mc) throws Exception {
+         try { return mc.getClass().getMethod("level").invoke(mc); } catch (NoSuchMethodException ignored) {}
+         try { return mc.getClass().getMethod("world").invoke(mc); } catch (NoSuchMethodException ignored) {}
+--- a/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ScreenInteractionHelper.java
++++ b/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ScreenInteractionHelper.java
+@@ -785,7 +785,12 @@
+                                     String bfn = bf.getName();
+                                     bf.setAccessible(true);
+                                     try {
+-                                        if (bfn.equals("id") || bfn.contains("146127") || bfn.endsWith("_k")) id = bf.getInt(btn);
++                                        // Legacy SRG GuiButton (1.7.10-1.12.2): xPosition, yPosition, width, height.
++                                        if (bfn.equals("field_146128_h")) x = bf.getInt(btn);
++                                        else if (bfn.equals("field_146129_i")) y = bf.getInt(btn);
++                                        else if (bfn.equals("field_146120_f")) w = bf.getInt(btn);
++                                        else if (bfn.equals("field_146121_g")) h = bf.getInt(btn);
++                                        else if (bfn.equals("id") || bfn.contains("146127") || bfn.endsWith("_k")) id = bf.getInt(btn);
+                                         else if (bfn.equals("x") || bfn.contains("146120") || bfn.endsWith("_f")) x = bf.getInt(btn);
+                                         else if (bfn.equals("y") || (bfn.contains("121") && !bfn.contains("146")) || bfn.endsWith("_g")) y = bf.getInt(btn);
+                                         else if (bfn.equals("width") || bfn.contains("146118") || bfn.endsWith("_e")) w = bf.getInt(btn);
+@@ -809,6 +814,7 @@
+                                 if (label.isEmpty() && !strFields.isEmpty()) {
+                                     try { strFields.get(0).setAccessible(true); label = String.valueOf(strFields.get(0).get(btn)); } catch (Exception ignored) {}
+                                 }
++                                if (label.isEmpty() || label.equals("null")) label = componentLabel(btn);
+                                 sb.append(String.format("{\"id\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"label\":\"%s\"}",
+                                         id, x, y, w, h, label.replace("\"", "'")));
+                             }
+@@ -823,6 +829,63 @@
+         }
+     }
+ 
++    /**
++     * A 1.13+ widget's label: the text of its first interface-typed field that renders to a String
++     * (AbstractWidget.message; chat components are interfaces, the button's callbacks are lambdas
++     * without String getters). Found by shape, so it works with Mojang, SRG and intermediary names.
++     */
++    private static String componentLabel(Object widget) {
++        for (Field f : ReflectionCache.getAllFields(widget.getClass())) {
++            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || !f.getType().isInterface() || f.getType().getName().startsWith("java.")) continue;
++            try {
++                f.setAccessible(true);
++                Object v = f.get(widget);
++                if (v == null) continue;
++                for (Method m : ReflectionCache.getAllMethods(v.getClass())) {
++                    if (m.getParameterCount() != 0 || m.getReturnType() != String.class || java.lang.reflect.Modifier.isStatic(m.getModifiers())
++                            || m.getName().equals("toString")) continue;
++                    m.setAccessible(true);
++                    Object s = m.invoke(v);
++                    if (s != null) return s.toString();
++                }
++            } catch (Exception ignored) {}
++        }
++        return "";
++    }
++
++    private static Integer legacyInt(Object obj, String srg) {
++        for (Field f : ReflectionCache.getAllFields(obj.getClass())) {
++            if (f.getName().equals(srg) && f.getType() == int.class) {
++                try { f.setAccessible(true); return f.getInt(obj); } catch (Exception e) { return null; }
++            }
++        }
++        return null;
++    }
++
++    /** Minecraft 1.7.10-1.12.2 (SRG runtime): a GuiButton has no press callback; the screen handles clicks in
++     *  GuiScreen.mouseClicked(int, int, int) (func_73864_a), which plays the sound and calls actionPerformed.
++     *  Click the button's centre that way. Returns null when this is not such a button/screen. */
++    private static String legacyClick(Object screen, Object btn) {
++        Integer x = legacyInt(btn, "field_146128_h"), y = legacyInt(btn, "field_146129_i");
++        Integer w = legacyInt(btn, "field_146120_f"), h = legacyInt(btn, "field_146121_g");
++        if (x == null || y == null || w == null || h == null) return null;
++        int cx = x + w / 2, cy = y + h / 2;
++        for (Method m : ReflectionCache.getAllMethods(screen.getClass())) {
++            Class<?>[] p = m.getParameterTypes();
++            if (m.getName().equals("func_73864_a") && p.length == 3 && p[0] == int.class && p[1] == int.class && p[2] == int.class) {
++                try {
++                    m.setAccessible(true);
++                    m.invoke(screen, cx, cy, 0);
++                    return "\"via\":\"GuiScreen.mouseClicked\",\"x\":" + cx + ",\"y\":" + cy;
++                } catch (Exception e) {
++                    ReflectionHelper.dbg("legacyClick failed: " + e);
++                    return null;
++                }
++            }
++        }
++        return null;
++    }
++
+     private static int readIntField(Object obj, java.util.List<Field> fields, int index) {
+         if (index < fields.size()) try { fields.get(index).setAccessible(true); return fields.get(index).getInt(obj); } catch (Exception e) {}
+         return 0;
+@@ -848,6 +911,8 @@
+                             }
+                             if (id == buttonId) {
+                                 ReflectionHelper.dbg("clickButtonById: found button id=" + buttonId + " class=" + btn.getClass().getSimpleName());
++                                String legacy = legacyClick(screen, btn);
++                                if (legacy != null) return "{\"clicked\":true,\"button_id\":" + buttonId + "," + legacy + "}";
+                                 for (Method bm : ReflectionCache.getAllMethods(btn.getClass())) {
+                                     String bn = bm.getName();
+                                     if ((bn.equals("onPress") || bn.equals("onClick") || bn.equals("pressAction")
+@@ -1005,7 +1070,7 @@
+             if (targetWidget == null) {
+                 for (Field f : ReflectionCache.getAllFields(screen.getClass())) {
+                     String fn = f.getName();
+-                    if (fn.contains("button")) {
++                    if (fn.contains("button") || fn.equals("field_146292_n")) {
+                         f.setAccessible(true);
+                         Object list = f.get(screen);
+                         if (list instanceof java.util.List) {
+@@ -1020,6 +1085,8 @@
+             }
+             if (targetWidget == null) return "{\"error\":\"index " + index + " out of range\"}";
+             Object widget = targetWidget;
++            String legacy = legacyClick(screen, widget);
++            if (legacy != null) return "{\"clicked\":true,\"index\":" + index + "," + legacy + "}";
+             ReflectionHelper.dbg("clickButtonByIndex: index=" + index + " class=" + widget.getClass().getSimpleName());
+             String widgetClassName = widget.getClass().getSimpleName();
+             ReflectionHelper.dbg("clickButtonByIndex: checking CycleButton: className=" + widgetClassName + " match=" + widgetClassName.equals("CycleButton"));
+--- a/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ScreenshotHelper.java
++++ b/packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ScreenshotHelper.java
+@@ -358,7 +358,130 @@
+         }
+     }
+ 
++    // GL enums used by the main render target read-back below.
++    private static final int GL_TEXTURE_2D = 0x0DE1, GL_TEXTURE_BINDING_2D = 0x8069, GL_TEXTURE_WIDTH = 0x1000,
++            GL_TEXTURE_HEIGHT = 0x1001, GL_TEXTURE = 0x1702, GL_RGBA_ = 0x1908, GL_UNSIGNED_BYTE_ = 0x1401,
++            GL_READ_FRAMEBUFFER = 0x8CA8, GL_READ_FRAMEBUFFER_BINDING = 0x8CAA, GL_COLOR_ATTACHMENT0 = 0x8CE0,
++            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE = 0x8CD0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME = 0x8CD1,
++            GL_READ_BUFFER = 0x0C02, GL_PIXEL_PACK_BUFFER = 0x88EB, GL_PIXEL_PACK_BUFFER_BINDING = 0x88ED;
++    private static final int[] GL_PACK_STATE = {0x0D02, 0x0D03, 0x0D04, 0x0D05}; // ROW_LENGTH, SKIP_ROWS, SKIP_PIXELS, ALIGNMENT
++    private static volatile Field mainTargetField = null;
++
++    private static Object gl(String cls, String name, Object... args) throws Exception {
++        Class<?>[] types = new Class<?>[args.length];
++        for (int i = 0; i < args.length; i++) types[i] = args[i] instanceof ByteBuffer ? ByteBuffer.class : int.class;
++        return Class.forName("org.lwjgl.opengl." + cls).getMethod(name, types).invoke(null, args);
++    }
++
++    private static int glInt(int pname) throws Exception {
++        return (Integer) gl("GL11", "glGetInteger", pname);
++    }
++
++    /**
++     * The frame Minecraft shows, read from its main render target (the colour texture it blits to the
++     * window), or null when that target cannot be identified. Unlike the window's front buffer, this is
++     * defined on every driver: Mesa's software rasteriser (llvmpipe under Xvfb) keeps no front buffer,
++     * so reading GL_FRONT returns all zeros. The target is identified through GL itself, so it works
++     * with Mojang, SRG and intermediary names alike.
++     */
++    private static byte[] readMainRenderTarget(Object mc) {
++        try {
++            Object target = getMainRenderTarget(mc);
++            int[] fbo = target != null ? renderTargetFbo(target) : null;
++            if (fbo == null) {
++                Field cached = mainTargetField;
++                if (cached != null) { target = cached.get(mc); fbo = target != null ? renderTargetFbo(target) : null; }
++            }
++            if (fbo == null) {
++                for (Field f : ReflectionCache.getAllFields(mc.getClass())) {
++                    Class<?> t = f.getType();
++                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || t.isPrimitive() || t.isArray() || t.getName().startsWith("java.")) continue;
++                    try {
++                        f.setAccessible(true);
++                        Object v = f.get(mc);
++                        if (v != null && (fbo = renderTargetFbo(v)) != null) { mainTargetField = f; break; }
++                    } catch (Throwable ignored) {}
++                }
++            }
++            return fbo != null ? readFramebuffer(fbo) : null;
++        } catch (Throwable e) {
++            ReflectionHelper.dbg("readMainRenderTarget: " + e);
++            return null;
++        }
++    }
++
++    /**
++     * {framebuffer, colour texture, width, height} when one of target's int fields names a framebuffer
++     * whose colour attachment texture and size are also int fields of target (RenderTarget/Framebuffer
++     * up to 1.21.4); null otherwise. Leaves the GL bindings as they were.
++     */
++    private static int[] renderTargetFbo(Object target) throws Exception {
++        java.util.List<Integer> ints = new java.util.ArrayList<>();
++        for (Field f : ReflectionCache.getAllFields(target.getClass())) {
++            if (f.getType() != int.class || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
++            try { f.setAccessible(true); ints.add(f.getInt(target)); } catch (Exception ignored) {}
++        }
++        if (ints.size() < 4) return null;
++        int prevFbo = glInt(GL_READ_FRAMEBUFFER_BINDING);
++        int prevTex = glInt(GL_TEXTURE_BINDING_2D);
++        try {
++            for (int fbo : ints) {
++                if (fbo <= 0 || !(Boolean) gl("GL30", "glIsFramebuffer", fbo)) continue;
++                gl("GL30", "glBindFramebuffer", GL_READ_FRAMEBUFFER, fbo);
++                if ((Integer) gl("GL30", "glGetFramebufferAttachmentParameteri", GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE) continue;
++                int tex = (Integer) gl("GL30", "glGetFramebufferAttachmentParameteri", GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
++                if (tex <= 0 || !ints.contains(tex)) continue;
++                gl("GL11", "glBindTexture", GL_TEXTURE_2D, tex);
++                int w = (Integer) gl("GL11", "glGetTexLevelParameteri", GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH);
++                int h = (Integer) gl("GL11", "glGetTexLevelParameteri", GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT);
++                if (w > 0 && h > 0 && ints.contains(w) && ints.contains(h)) return new int[]{fbo, tex, w, h};
++            }
++            return null;
++        } finally {
++            gl("GL11", "glBindTexture", GL_TEXTURE_2D, prevTex);
++            gl("GL30", "glBindFramebuffer", GL_READ_FRAMEBUFFER, prevFbo);
++        }
++    }
++
++    private static byte[] readFramebuffer(int[] fbo) throws Exception {
++        int w = fbo[2], h = fbo[3];
++        ByteBuffer bb = ByteBuffer.allocateDirect(w * h * 4);
++        int prevFbo = glInt(GL_READ_FRAMEBUFFER_BINDING), prevPbo = glInt(GL_PIXEL_PACK_BUFFER_BINDING);
++        int[] pack = new int[GL_PACK_STATE.length];
++        for (int i = 0; i < pack.length; i++) pack[i] = glInt(GL_PACK_STATE[i]);
++        int prevReadBuffer = -1;
++        try {
++            gl("GL30", "glBindFramebuffer", GL_READ_FRAMEBUFFER, fbo[0]);
++            prevReadBuffer = glInt(GL_READ_BUFFER);
++            gl("GL11", "glReadBuffer", GL_COLOR_ATTACHMENT0);
++            if (prevPbo != 0) gl("GL15", "glBindBuffer", GL_PIXEL_PACK_BUFFER, 0);
++            for (int i = 0; i < pack.length; i++) gl("GL11", "glPixelStorei", GL_PACK_STATE[i], i == pack.length - 1 ? 4 : 0);
++            gl("GL11", "glReadPixels", 0, 0, w, h, GL_RGBA_, GL_UNSIGNED_BYTE_, bb);
++        } finally {
++            for (int i = 0; i < pack.length; i++) gl("GL11", "glPixelStorei", GL_PACK_STATE[i], pack[i]);
++            if (prevPbo != 0) gl("GL15", "glBindBuffer", GL_PIXEL_PACK_BUFFER, prevPbo);
++            if (prevReadBuffer >= 0) gl("GL11", "glReadBuffer", prevReadBuffer);
++            gl("GL30", "glBindFramebuffer", GL_READ_FRAMEBUFFER, prevFbo);
++        }
++        // Opaque, as in vanilla's Screenshot: the window shows only RGB; GL rows run bottom-up.
++        int[] rgb = new int[w * h];
++        for (int y = 0; y < h; y++) {
++            for (int x = 0; x < w; x++) {
++                int i = ((h - 1 - y) * w + x) * 4;
++                rgb[y * w + x] = ((bb.get(i) & 0xFF) << 16) | ((bb.get(i + 1) & 0xFF) << 8) | (bb.get(i + 2) & 0xFF);
++            }
++        }
++        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
++        img.setRGB(0, 0, w, h, rgb, 0, w);
++        ByteArrayOutputStream baos = new ByteArrayOutputStream();
++        ImageIO.write(img, "png", baos);
++        ReflectionHelper.dbg("readMainRenderTarget: fbo=" + fbo[0] + " tex=" + fbo[1] + " " + w + "x" + h);
++        return baos.toByteArray();
++    }
++
+     private static byte[] _takeGlScreenshot0Inner(Object mc, int width, int height) throws Exception {
++        byte[] frame = readMainRenderTarget(mc);
++        if (frame != null) return frame;
+         updateSkyColor(mc);
+         if (width <= 0 || height <= 0) throw new RuntimeException("bad dims " + width + "x" + height);
+         Object fb = getMainRenderTarget(mc);

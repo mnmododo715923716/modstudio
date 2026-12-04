@@ -1,0 +1,84 @@
+{
+  "_comment": "System MCP manifest. Only admins edit this file; web users cannot change it. Rebuild the dev image after editing (scripts/build_images.sh --refresh-lock when versions change).",
+  "servers": {
+    "minecraft-dev": {
+      "package": "@mcdxai/minecraft-dev-mcp",
+      "version": "1.3.0",
+      "integrity": "sha512-jMzpO6cwXxtIMn+3c5HWbvhQFgoD5Ka+YVSRA1NSIJ0bpbkxyK5bGUl5+Q24+CC4AeqDq+5VJoz1fAFjCjFvLQ==",
+      "_source_note": "Set 'tarball' to vendor/mcp/<file>.tgz to install the operator-provided build instead of the public npm release. When 'tarball' is set, 'package'/'version' only label the install.",
+      "tarball": "",
+      "bin": "minecraft-dev-mcp",
+      "java_major": 21,
+      "env": {
+        "LOG_LEVEL": "INFO"
+      },
+      "role": "Decompiled Minecraft source, mappings, Mixin/AT/AW validation, mod JAR analysis (no game-test tools in 1.3.0).",
+      "game_test_tools": []
+    },
+    "minecraft-mod": {
+      "package": "minecraft-mod-mcp",
+      "server_patch": "vendor/mcp/minecraft-mod/server-v0.4.20-modstudio.1.json",
+      "version": "0.4.20",
+      "integrity": "sha512-01w2iYkBQL3VqXm7zvYdQU1gqE4QlxOYYsTImQu+niDrQcMev57GxWWf9RycT+cZYDxl1OrLKpNXJfVTbl9OjQ==",
+      "_source_note": "github.com/langyo/minecraft-mod-mcp (MIT OR Apache-2.0). Added on the operator's decision (2026-10-30) because minecraft-dev-mcp has no game-test tools.",
+      "tarball": "",
+      "bin": "minecraft-mod-mcp",
+      "java_major": 21,
+      "env": {
+        "DISPLAY": ":99",
+        "XAUTHORITY": "/tmp/modstudio/Xauthority",
+        "JDK_8_HOME": "/opt/jdk/8",
+        "JDK_17_HOME": "/opt/jdk/17",
+        "JDK_21_HOME": "/opt/jdk/21",
+        "JDK_25_HOME": "/opt/jdk/25"
+      },
+      "role": "Launches Minecraft client/server with the in-game minecraft-mcp mod and exposes screenshot, status, GUI, input and command tools.",
+      "_game_mod_jars_note": "The bridge injects its in-game mod, which it would otherwise download from the repo's *latest* GitHub release at run time. 'upstream' pins the v0.4.20 release asset (sha256 from the GitHub release API); the image build applies game_mod_patch to it (scripts/patch_mcp_bridge.py) and checks the result against 'sha256'. The result is placed in the bridge's cache before every test.",
+      "game_mod_jars": {
+        "1.20.1-forge": {"sha256": "9315c4b36e4720ab94b9cfa565cab4ceaafa1c9bae5ed3974f32a53bb3afa965", "upstream": {"url": "https://github.com/langyo/minecraft-mod-mcp/releases/download/v0.4.20/minecraft-mcp-1.20.1-forge-v0.4.20.jar", "sha256": "41af9e7c65d4f894a464aab666879c163ae4bcd950d167dd2cf19bf47f5feed9"}},
+        "1.20.1-fabric": {"sha256": "138f823373164fcd432eaa161a803b54bca18f6bf61052c7e1b897fe4c0c6bce", "upstream": {"url": "https://github.com/langyo/minecraft-mod-mcp/releases/download/v0.4.20/minecraft-mcp-1.20.1-fabric-v0.4.20.jar", "sha256": "6714d026d45e1feb97d7822de51a7068a7631b450cfdfa845985e785d70aed3a"}},
+        "1.21.1-neoforge": {"sha256": "a55137e3135ce81742e454d79c38fa843469bad1f56b4774212d91719b97284c", "upstream": {"url": "https://github.com/langyo/minecraft-mod-mcp/releases/download/v0.4.20/minecraft-mcp-1.21.1-neoforge-v0.4.20.jar", "sha256": "4d971c1a491a55dea5b3a8c7a01876173fb02b46cee2cdb491386b811e7e1884"}},
+        "1.21.1-fabric": {"sha256": "bf1d5fc9a7400d0587e60a8a1d08af375b1d9ca745483f8e2aa20230affc7a0a", "upstream": {"url": "https://github.com/langyo/minecraft-mod-mcp/releases/download/v0.4.20/minecraft-mcp-1.21.1-fabric-v0.4.20.jar", "sha256": "3bd67f7c6150677852758ecfbef52115f811ef97aadad5450ea69d483e342388"}},
+        "1.7.10-forge": {"sha256": "0e704ed23e2ec4ac195c68b2c243595c68bebde3b740307862cc00b007090d56", "upstream": {"url": "https://github.com/langyo/minecraft-mod-mcp/releases/download/v0.4.20/minecraft-mcp-1.7.10-forge-v0.4.20.jar", "sha256": "ff9fb156e5c436b291e13a9358f0a031fa99128d8c94e64e3fd4694bc1ae18cf"}}
+      },
+      "_game_mod_patch_note": "Downstream fix of bridge bugs found in this sandbox (2026-10-30): all-black screenshots (front-buffer read, empty under Mesa llvmpipe), execute_command 'no command method found', game mode always 'survival', no player on SRG runtimes and empty player name, empty get_screen_buttons labels, no Minecraft instance on Fabric (intermediary names). Only these shared classes are recompiled against each release jar; every other entry stays as released. Fixed at the user's request; evidence in VERIFICATION.md §8. To drop it, remove this block: the 'upstream' jars are then installed as released.",
+      "game_mod_patch": {
+        "id": "modstudio.1",
+        "repo": "langyo/minecraft-mod-mcp",
+        "commit": "85a3488cbe90b70b0f99ffd2c21e4d3fb673f23c",
+        "patch": "vendor/mcp/minecraft-mod/bridge-v0.4.20-modstudio.1.patch",
+        "patch_sha256": "54d7855527d8c948f2485c18caec72a6372a854498b94850fbee0a95c25b8091",
+        "sources": {
+          "packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ScreenshotHelper.java": "03b74e525d319c42854f9a20e7ff868d0de6f1ce9200a244704f0ca2c0249c41",
+          "packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ReflectedInputHandler.java": "9d80499fd9dbb9e39c27db0f1e66549da1ff5b5c9daec489bdfbdf06168ce7aa",
+          "packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/PlayerWorldHelper.java": "ea2fc7d98f6a5caec4eb9e144b2211418b5ce2af9c4ebea64662ccfafd128f2f",
+          "packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ScreenInteractionHelper.java": "3bb877efdf912a1304d5204bd8a79374e5d3258837615eb19d6cd2f09f6ed43f",
+          "packages/common/src/main/java/xyz/langyo/minecraft/mcp/common/ReflectionCache.java": "0aae228bf4878bc1532e4d2cc00bece95c6a636396397207ac9dd1795aae8a91"
+        }
+      },
+      "game_log": "~/.minecraft/mcp_launcher/game/logs/latest.log",
+      "_agent_notes_note": "How bridge v0.4.20 + patch modstudio.1 behaves in this sandbox (measured 2026-10-30) and what to do about the rest. Shown to Claude in PLATFORM.md and in the test prompt.",
+      "agent_notes": [
+        "截图返回游戏窗口的真实画面（桥接模组已由平台修补），可以作为观察证据。请用 screenshot_to_file 保存为文件（如 /tmp/shot-1.png），再用 Read 查看图片；screenshot 会把整张 PNG 以 base64 文本返回（约 40 万字符），超出 MCP 输出上限。游戏窗口按默认 854×480 运行，launch_minecraft 的 width/height 参数没有生效。",
+        "MCP 只在 launch_minecraft 之后的 120 秒内自动连接桥接模组；首次安装或启动较慢时 get_minecraft_status 会一直是 connected=false。此时调用任一游戏工具（例如 get_screen_buttons 或 screenshot）会重新发现桥接模组，之后 get_minecraft_status 就是 connected=true。",
+        "execute_command 在单人世界里由集成服务端以本玩家身份、最高权限执行（不受世界的“允许命令”开关影响），返回 result 和 output（命令反馈，如 \"Gave 3 [Diamond] to ModStudio\"）；出错时返回 error。不在世界中时返回 no player。",
+        "get_player_info / get_world_info 的 gamemode 是客户端当前的游戏模式。Forge 1.20.1 上 get_player_info 的 health 和 pos 读不到（显示 0），get_world_info 不返回游戏模式；需要时用 execute_command 执行 /data get entity @s Pos 或 /data get entity @s Health。",
+        "get_screen_buttons：NeoForge 上列出按钮和文字（id 都是 0，按列表顺序用 click_button_index 点击）；Forge 1.20.1 与 Fabric 上按钮列表为空（上游按字段名查找），此时先 screenshot，再用 click 按截图里的像素坐标点击（截图与窗口一样是 854×480）。Fabric 上的界面名是 intermediary 名，例如 class_442 是标题界面。",
+        "serve 只支持 vanilla/Paper/Spigot 服务端，不能加载 Forge/NeoForge/Fabric 模组。要进入世界：launch_minecraft，enter_control_mode，在标题界面点 Singleplayer，再在创建界面点 Create New World。游戏首次启动时，标题界面之前可能先出现辅助功能/语言引导界面，点击前先截图确认当前界面。",
+        "游戏日志 {game_log} 中的 [CHAT] 行是聊天栏内容，例如 grep '\\[CHAT\\]' {game_log} | tail -20。",
+        "Minecraft 1.7.10（Forge 10.13.4.1614，实测 2026-11-04）：进入世界要点三次——标题界面 Singleplayer → 世界列表 Create New World → 创建表单 Create New World（都可用 get_screen_buttons + click_button_index）；execute_command 会让本地玩家成为单人服务器的管理员后以聊天发送命令，返回 sent=true 但没有 output，命令的结果在聊天栏里，用 screenshot 查看；1.7.10 没有 @s 选择器、/data 和 time set noon，改用玩家名（ModStudio）、/time set 6000 等；get_player_info 的 health/pos/gamemode 与 get_world_info 的 time 都是真实值。"
+      ],
+      "game_test_tools": ["launch_minecraft", "serve", "get_minecraft_status", "screenshot", "screenshot_to_file", "get_player_info", "get_world_info", "debug_fields", "get_screen_buttons", "enumerate_widgets", "execute_command", "enter_control_mode", "open_chat", "type_text", "click", "click_button_id", "click_button_index"],
+      "game_test_pass_rule": {
+        "_note": "Verdict from the MCP's real results and the log of the game it launched (never Claude's prose). Each 'require' group needs one completed non-error call (matching require_text for that tool, if set); the launched game's log must mention this mod's id; fail_regex hits in any call or in the game log, or a new crash report, fail the test. Screenshots are one of the accepted observations (they work with patch modstudio.1); a uniform (blank) image never counts.",
+        "require": [["launch_minecraft", "serve"], ["get_minecraft_status"], ["get_screen_buttons", "get_player_info", "get_world_info", "screenshot", "screenshot_to_file"]],
+        "require_text": {"get_minecraft_status": "\"connected\"\\s*:\\s*true", "screenshot_to_file": "(?i)\"(path|file)\"", "get_screen_buttons": "\"screen\"\\s*:"},
+        "require_game_log": "\\b{mod_id}\\b",
+        "fail_regex": "(?i)(game crashed|---- Minecraft Crash Report|ModLoadingException|Mod loading has failed|LoadingErrorScreen|ErrorScreen|failed to load mod|Exception in thread \"Render thread\")",
+        "_ignore_note": "Forge 1.7.10 (SplashProgress) prints its system specs at every start in crash-report form, marked 'Loading screen debug info' / 'THIS IS NOT A ERROR' (observed 2026-11-04, VERIFICATION \u00a716). Only that header is ignored; real crash reports (other descriptions, or new files in crash-reports/) still fail the test.",
+        "ignore_in_game_log": "(?s)---- Minecraft Crash Report ----(?=.{0,400}?(?:Description: Loading screen debug info|THIS IS NOT A ERROR))",
+        "environment_regex": "(?i)(Unable to initialize GLFW|Failed to call provider\\.initialize|GLFW error 65544|Could not open display|X11: Failed to open display|Failed to create the GLFW window|Could not create context|OutOfMemoryError|No space left on device)"
+      }
+    }
+  }
+}

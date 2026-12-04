@@ -1,0 +1,5 @@
+{
+  "_comment": "Pinned Agent Skills installed into the dev image seed (global) or into projects (project scope). Default is empty: no verified source has been specified. Manage with scripts/skills.py; each entry needs a real source pinned to a commit/tag.",
+  "skills_cli": "skills@1.7.4",
+  "skills": []
+}

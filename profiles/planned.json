@@ -1,0 +1,10 @@
+{
+  "_comment": "Combinations the platform knows about but has no pinned, verified template/adapter for yet. They are listed in the UI as unavailable and project creation is refused. To enable one, add a full profile file (template url+sha256, gradle/jdk, metadata format) and verify it.",
+  "planned": [
+    {"id": "forge-1.12.2", "minecraft": "1.12.2", "loader": "forge", "java_game": 8, "reason": "Legacy ForgeGradle 2.3 + Gradle 4.x on Java 8 and mcmod.info metadata need a separate adapter; minecraft-dev-mcp does not claim 1.12.2 (README: 1.14+)."},
+    {"id": "forge-1.16.5", "minecraft": "1.16.5", "loader": "forge", "java_game": 8, "reason": "MDK uses ForgeGradle 4/5 with literal mods.toml; adapter mode not implemented."},
+    {"id": "fabric-1.16.5", "minecraft": "1.16.5", "loader": "fabric", "java_game": 8, "reason": "No pinned template verified with a released Loom that still supports 1.16.5."},
+    {"id": "forge-1.18.2", "minecraft": "1.18.2", "loader": "forge", "java_game": 17, "reason": "MDK uses literal mods.toml; adapter mode not implemented."},
+    {"id": "fabric-1.18.2", "minecraft": "1.18.2", "loader": "fabric", "java_game": 17, "reason": "fabric-example-mod 1.18.2 branch not yet pinned/verified."}
+  ]
+}

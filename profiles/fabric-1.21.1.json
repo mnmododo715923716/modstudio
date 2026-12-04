@@ -1,0 +1,50 @@
+{
+  "id": "fabric-1.21.1",
+  "display_name": "Minecraft 1.21.1 · Fabric Loader 0.20.1 + Fabric API 0.116.17（实验）",
+  "minecraft": "1.21.1",
+  "loader": "fabric",
+  "loader_version": "0.20.1",
+  "status": "experimental",
+  "first_batch": false,
+  "mappings": {"channel": "official", "version": "loom.officialMojangMappings()"},
+  "dependencies": [
+    {"id": "fabricloader", "range": ">=0.20.1", "kind": "loader"},
+    {"id": "minecraft", "range": "~1.21.1", "kind": "game"},
+    {"id": "fabric-api", "range": "*", "kind": "mod", "version": "0.116.17+1.21.1", "download": "https://modrinth.com/mod/fabric-api"}
+  ],
+  "template": {
+    "kind": "official_example",
+    "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/4c47210589a9ff72a6075c8dd1d73315dcc3e010",
+    "file": "fabric-example-mod-1.21.1-4c472105.zip",
+    "sha256": "cfe3150f5e031a88a3cb33d3799810567b4b4cc6338481aad86c685c6dd76793",
+    "strip_prefix": "fabric-example-mod-4c47210589a9ff72a6075c8dd1d73315dcc3e010/",
+    "source": "github.com/FabricMC/fabric-example-mod branch 1.21.1 @ 4c47210589a9ff72a6075c8dd1d73315dcc3e010",
+    "license": "CC0-1.0 (LICENSE in the template)",
+    "checked": "2026-10-29",
+    "remove": ["src/main/java/com", "src/client/java/com", "src/main/resources/modid.mixins.json", "src/client/resources/modid.client.mixins.json", ".github", "README.md"],
+    "pins": [
+      {"file": "gradle.properties", "find": "loom_version=1.19-SNAPSHOT", "replace": "loom_version=1.19.3", "why": "template follows a SNAPSHOT; pin a released Loom"}
+    ]
+  },
+  "gradle": {
+    "wrapper_version": "9.8.2",
+    "plugins": {"net.fabricmc.fabric-loom-remap": "1.19.3"},
+    "jdk": 25,
+    "jdk_reason": "fabric-loom 1.19.3 Gradle plugin variant requires JVM runtime 25 (observed resolution error 2026-10-29); bytecode target stays at options.release",
+    "tasks": ["clean", "build"],
+    "args": ["--no-daemon", "--stacktrace", "--console=plain", "--no-configuration-cache"]
+  },
+  "java": {"toolchain": "none (options.release on Gradle JVM)", "bytecode_target": 21, "game": 21},
+  "artifact": {
+    "dir": "build/libs",
+    "exclude_classifiers": ["sources", "javadoc", "dev", "slim", "api", "all", "plain"],
+    "note": "remapJar output in build/libs is the runtime jar."
+  },
+  "metadata": {"format": "fabric_mod_json", "path": "fabric.mod.json", "loader_dep": "fabricloader"},
+  "properties": {"file": "gradle.properties", "group": "group", "version": "version"},
+  "skeleton": "fabric",
+  "resources": {"pack_format": 34, "data_dir_style": "singular", "source_roots": ["src/main/resources", "src/client/resources"]},
+  "game_runtime": {"java": 21, "notes_zh": "放入 .minecraft/mods，需 Fabric Loader ≥0.20.1（Minecraft 1.21.1）与 Fabric API，Java 21。"},
+  "mcp_test_env": {"project_dir": "/workspace", "artifact_glob": "/task/out/builds/*/*.jar", "game_java_home": "/opt/jdk/21", "display": ":99"},
+  "verification": {"build": null, "load": null}
+}

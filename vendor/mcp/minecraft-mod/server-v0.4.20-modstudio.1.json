@@ -1,0 +1,54 @@
+{
+  "_comment": "Mod Studio patch modstudio.1 for the minecraft-mod-mcp@0.4.20 npm package (MCP server, not the in-game bridge). Applied by docker/install-npm-tools.mjs after `npm ci`: every file must have the pinned SHA-256 and every `find` must occur exactly `count` times (default 1), otherwise the image build fails. Found while adding Forge 1.7.10 (VERIFICATION §16): a transient TLS error during the first Forge 1.7.10 install became a permanently broken install. cli.js (the `minecraft-mod-mcp` bin) loads chunk-UGUHGCFB.js; index.js loads chunk-3SCKB35Q.js.",
+  "package": "minecraft-mod-mcp",
+  "version": "0.4.20",
+  "id": "modstudio.1",
+  "files": [
+    {
+      "file": "dist/chunk-UGUHGCFB.js",
+      "sha256": "5b51ea1ce2641875f03092c4d1b9c8b00a3823329aec3f390d91892cd856b450",
+      "edits": [
+        {
+          "why": "nativeDownload: the non-Windows branch calls __require(\"fs\") inside the ES-module bundle, which throws 'Dynamic require of \"fs\" is not supported', so the curl fallback after a failed Node fetch never runs. Use the fs.existsSync the function already imported.",
+          "find": "const { existsSync: existsSync6 } = __require(\"fs\");",
+          "replace": "const existsSync6 = fsExists;"
+        },
+        {
+          "why": "installForge (installer with embedded versionInfo, e.g. Forge 1.7.10): the version JSON was written before the universal jar and the libraries were downloaded; one failed download left a version that looks installed, and every later launch skipped the install and died with 'Could not find or load main class net.minecraft.launchwrapper.Launch'. Write it after the downloads succeed. Same code in the NeoForge installer (2 matches).",
+          "find": "  const jsonFilePath = join5(vDir, `${versionId}.json`);\n  writeFileSync2(jsonFilePath, JSON.stringify(versionJson, null, 2), \"utf-8\");\n  onProgress?.(`Saved version JSON for ${versionId}`);\n  const universalFileName = profile.install?.filePath",
+          "replace": "  const jsonFilePath = join5(vDir, `${versionId}.json`);\n  const universalFileName = profile.install?.filePath",
+          "count": 2
+        },
+        {
+          "why": "installForge (installer with embedded versionInfo, e.g. Forge 1.7.10): the version JSON was written before the universal jar and the libraries were downloaded; one failed download left a version that looks installed, and every later launch skipped the install and died with 'Could not find or load main class net.minecraft.launchwrapper.Launch'. Write it after the downloads succeed. Same code in the NeoForge installer (2 matches).",
+          "find": "  if (profile.libraries) allLibs.push(...profile.libraries);\n  await downloadLibraries(allLibs, onProgress);\n",
+          "replace": "  if (profile.libraries) allLibs.push(...profile.libraries);\n  await downloadLibraries(allLibs, onProgress);\n  writeFileSync2(jsonFilePath, JSON.stringify(versionJson, null, 2), \"utf-8\");\n  onProgress?.(`Saved version JSON for ${versionId}`);\n",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "file": "dist/chunk-3SCKB35Q.js",
+      "sha256": "42698c7cbf2999008035e5d7009f00a3fd89f8fd79a0d2a5364df137a83228ca",
+      "edits": [
+        {
+          "why": "nativeDownload: the non-Windows branch calls __require(\"fs\") inside the ES-module bundle, which throws 'Dynamic require of \"fs\" is not supported', so the curl fallback after a failed Node fetch never runs. Use the fs.existsSync the function already imported.",
+          "find": "const { existsSync: existsSync9 } = __require(\"fs\");",
+          "replace": "const existsSync9 = fsExists;"
+        },
+        {
+          "why": "installForge (installer with embedded versionInfo, e.g. Forge 1.7.10): the version JSON was written before the universal jar and the libraries were downloaded; one failed download left a version that looks installed, and every later launch skipped the install and died with 'Could not find or load main class net.minecraft.launchwrapper.Launch'. Write it after the downloads succeed. Same code in the NeoForge installer (2 matches).",
+          "find": "  const jsonFilePath = join8(vDir, `${versionId}.json`);\n  writeFileSync4(jsonFilePath, JSON.stringify(versionJson, null, 2), \"utf-8\");\n  onProgress?.(`Saved version JSON for ${versionId}`);\n  const universalFileName = profile.install?.filePath",
+          "replace": "  const jsonFilePath = join8(vDir, `${versionId}.json`);\n  const universalFileName = profile.install?.filePath",
+          "count": 2
+        },
+        {
+          "why": "installForge (installer with embedded versionInfo, e.g. Forge 1.7.10): the version JSON was written before the universal jar and the libraries were downloaded; one failed download left a version that looks installed, and every later launch skipped the install and died with 'Could not find or load main class net.minecraft.launchwrapper.Launch'. Write it after the downloads succeed. Same code in the NeoForge installer (2 matches).",
+          "find": "  if (profile.libraries) allLibs.push(...profile.libraries);\n  await downloadLibraries(allLibs, onProgress);\n",
+          "replace": "  if (profile.libraries) allLibs.push(...profile.libraries);\n  await downloadLibraries(allLibs, onProgress);\n  writeFileSync4(jsonFilePath, JSON.stringify(versionJson, null, 2), \"utf-8\");\n  onProgress?.(`Saved version JSON for ${versionId}`);\n",
+          "count": 2
+        }
+      ]
+    }
+  ]
+}
